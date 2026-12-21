@@ -1,8 +1,11 @@
 // Copyright Daniel Raquel. All Rights Reserved.
 
 // The world clock's console commands (code review CR4, FW-30: a plugin registers its own diagnostics): wc.Time, wc.TimeScale,
-// wc.Clock. The game module's vox.Time, vox.TimeScale and vox.Clock run these.
+// wc.Clock. The game module's vox.Time, vox.TimeScale and vox.Clock run these. The view underground's cvars (T6b, G406):
+// wc.Underground.Enclosure, wc.Underground.FogScale, wc.Underground.MinEV100, wc.Underground.Bias, read by
+// ADayNightController::Apply through WorldClockConsole.h.
 
+#include "WorldClockConsole.h"
 #include "WorldClock.h"
 #include "WorldClockMath.h"
 #include "WorldClockSubsystem.h"
@@ -14,8 +17,40 @@
 
 #if !UE_BUILD_SHIPPING
 
+namespace
+{
+	TAutoConsoleVariable<float> CVarUndergroundEnclosure(
+		TEXT("wc.Underground.Enclosure"),
+		-1.0f,
+		TEXT("The view's enclosure the day/night controller uses: -1 = the clock's value (UWorldClockSubsystem::GetViewEnclosure); 0..1 forces it (0 open sky, 1 underground)."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarUndergroundFogScale(
+		TEXT("wc.Underground.FogScale"),
+		WorldClockConsole::UndergroundPropertyUnset,
+		TEXT("The share of the height fog's density left at enclosure 1 (0..1): -1000 = the controller's UndergroundFogScale."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarUndergroundMinEV100(
+		TEXT("wc.Underground.MinEV100"),
+		WorldClockConsole::UndergroundPropertyUnset,
+		TEXT("The auto exposure's minimum brightness at enclosure 1 (EV100): -1000 = the controller's UndergroundExposureMinEV100."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarUndergroundBias(
+		TEXT("wc.Underground.Bias"),
+		WorldClockConsole::UndergroundPropertyUnset,
+		TEXT("The exposure bias at enclosure 1 (stops): -1000 = the controller's UndergroundExposureBias."),
+		ECVF_Default);
+}
+
 namespace WorldClockConsole
 {
+	float GetUndergroundEnclosureOverride() { return CVarUndergroundEnclosure.GetValueOnGameThread(); }
+	float GetUndergroundFogScaleOverride() { return CVarUndergroundFogScale.GetValueOnGameThread(); }
+	float GetUndergroundMinEV100Override() { return CVarUndergroundMinEV100.GetValueOnGameThread(); }
+	float GetUndergroundBiasOverride() { return CVarUndergroundBias.GetValueOnGameThread(); }
+
 	/** The PIE or Game world: the console's own when it is one, else the first PIE/Game world context. */
 	UWorld* FindPlayWorld(UWorld* World)
 	{

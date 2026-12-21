@@ -1,6 +1,6 @@
 # WorldClockPlugin — Claude instructions
 
-> State as of 2026-11-06 (the weather system's P1: the modifier slot; before it code review CR5 and the planet clouds, D-VP1). This file is the plugin's reference; its design record is
+> State as of 2026-12-20 (terrain variety T6b: the view underground; before it the weather system's P1: the modifier slot; before it code review CR5 and the planet clouds, D-VP1). This file is the plugin's reference; its design record is
 > `Documentation/WORLD_CLOCK_PLAN.md` (feature 6 and its planet sections, frozen).
 
 ## Plugin identity
@@ -78,6 +78,37 @@
   negative), and a lightning flash that brightens the sky light by `1 + flash x LightningFlashSkyLight`. The controller
   stays the one writer of the sky actors: `UWorldWeatherSubsystem` fills the slot every tick on every machine; a world
   without weather is untouched. Test `WorldClock.Lighting.Modifiers`.
+- **The view underground** (terrain variety T6b, G406; below).
+
+## The view underground (T6b, G406, 2026-12-20)
+
+A cave lit by nothing read as grey haze: the map's height fog, lifted by auto exposure, was its only light. The clock now
+holds one number per machine, the view's enclosure: 0 under open sky, 1 underground.
+
+- **The value.** `UWorldClockSubsystem::SetViewEnclosure` (held to 0..1) and `GetViewEnclosure` (category
+  "WorldClock|View"), 0 at world start. Plain local state on every machine: nothing is replicated or authority-checked,
+  a dedicated server has no view and keeps 0, and a host underground does not darken a client.
+- **Who sets it.** A game-side bridge in VoxelWorldPOI, from the camera's depth under the generated ground (this plugin
+  stays engine-only). Nothing in this plugin writes it.
+- **What the controller does with it.** In `ADayNightController::Apply`, with `bDriveUnderground` (default on) and not on
+  a planet (there the fog is hidden and the exposure is the space exposure's; the enclosure does nothing):
+  - the height fog's density, after the daylight curve and the modifier slot, times `ComputeEnclosedFogScale` (1 at
+    enclosure 0, `UndergroundFogScale` at 1);
+  - the exposure post-process's bias is `ComputeEnclosedExposureBias`, from `ExposureBiasByDaylight`'s value to
+    `UndergroundExposureBias`;
+  - while the enclosure is over 0 the same post-process overrides the auto exposure's minimum brightness with
+    `ComputeEnclosedMinEV100`, from `OpenSkyExposureMinEV100` to `UndergroundExposureMinEV100`; the override is off at
+    enclosure 0. Auto exposure may then not brighten a dark cave past that minimum. **No maximum brightness is ever
+    overridden**, so a bright view, out of a mouth from inside, still exposes down.
+  Each of the three is a pure linear blend by the enclosure held to 0..1. At enclosure 0 every value written is what the
+  controller wrote before. With `bDriveExposure` off the exposure post-process is disabled, so only the fog fades.
+- **The properties** (category "DayNight|Underground"): `bDriveUnderground` (true), `UndergroundFogScale` (0, the share
+  of the fog left at enclosure 1), `UndergroundExposureMinEV100` (6 EV100), `OpenSkyExposureMinEV100` (-10, the engine's
+  default with the extended luminance range), `UndergroundExposureBias` (0 stops). The look values are the ones chosen
+  from the T6b shots (2026-12-21): fog fully out, the hold at 6, paired with the torch at 600 lm and a reach of 1500 uu.
+- **The cvars** (not Shipping; read in `Apply`): `wc.Underground.Enclosure` (-1 = the clock's value, 0..1 forces it),
+  `wc.Underground.FogScale`, `wc.Underground.MinEV100`, `wc.Underground.Bias` (each -1000 = the property).
+- Tests `WorldClock.Underground.FogScale`, `.ExposureBias`, `.MinEV100`, `.Enclosure`, `.OpenSkyUnchanged`.
 
 ## Planet clouds (D-VP1, 2026-11-02)
 
@@ -110,12 +141,14 @@ a sparse field of Earth-sized clouds and its orbit view no cloud pattern. A plan
 - Consumers that act at a place (spawners, sleeping, the HUD) ask the `Local*` functions with that place: on a planet
   the global hour is longitude 0's.
 - Tests: `WorldClock.*` (EditorContext | EngineFilter), pure, no world: `WorldClock.Math.*`, `Clock.Extrapolation`,
-  `Lighting.SunColor`, `Lighting.Modifiers`, `Planet.SolarTime`, `Planet.Sky`, `Planet.SkyScale`, `ZUpSky`.
+  `Lighting.SunColor`, `Lighting.Modifiers`, `Planet.SolarTime`, `Planet.Sky`, `Planet.SkyScale`, `ZUpSky`; in a test
+  world: `Underground.Enclosure`, `Underground.OpenSkyUnchanged` (the pure `Underground.*` beside them).
 
 ## Console
 - `wc.Time HH[:MM]` (authority; on a planet the local solar hour where the pawn stands), `wc.TimeScale N` (game seconds
   per real second, 60 = a 24-minute day, 0 = pause), `wc.Clock` (day, time, phase, daylight, scale, sun rotation; on a
   planet the local values too). Registered in `WorldClockConsole.cpp` (moved here from the game module in CR4); the
   game module's `vox.Time`, `vox.TimeScale` and `vox.Clock` run them. The two planet cvars (SkyLightAtViewer,
-  AtmosphereShadows) went in VoxelWorlds 8; the properties above stay. All of them: `Documentation/EDITOR_CONSOLE_GUIDE.md`
+  AtmosphereShadows) went in VoxelWorlds 8; the properties above stay. The view underground's four `wc.Underground.*`
+  cvars are in its section above. All of them: `Documentation/EDITOR_CONSOLE_GUIDE.md`
   §6 (project root).

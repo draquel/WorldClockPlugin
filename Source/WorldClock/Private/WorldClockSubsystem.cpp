@@ -199,6 +199,12 @@ void UWorldClockSubsystem::ClearPlanetFrame()
 	bPlanetFrame = false;
 }
 
+void UWorldClockSubsystem::SetViewEnclosure(float Enclosure)
+{
+	// Local state only: each machine's view is its own, so nothing here is replicated or authority-checked.
+	ViewEnclosure = FMath::Clamp(Enclosure, 0.0f, 1.0f);
+}
+
 float UWorldClockSubsystem::GetLocalHour(const FVector& WorldPos) const
 {
 	if (!bPlanetFrame)

@@ -147,6 +147,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WorldClock|Planet")
 	void SetLocalTimeOfDay(const FVector& WorldPos, float Hours);
 
+	// --- The view underground (terrain variety T6b, G406) ---
+	// How enclosed this machine's view is: 0 under open sky, 1 underground. A game-side bridge measures it from the camera's
+	// depth under the generated ground; ADayNightController fades the height fog and holds the exposure by it. Plain local
+	// state on every machine, never replicated (a dedicated server has no view and keeps 0).
+
+	/**
+	 * Set how enclosed the local view is (held to 0..1). Any machine may call it; it changes only this machine's sky.
+	 * @param Enclosure 0 under open sky, 1 underground; values outside 0..1 are held to it
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WorldClock|View")
+	void SetViewEnclosure(float Enclosure);
+
+	/**
+	 * How enclosed the local view is, as last set (0 at world start).
+	 * @return 0 under open sky .. 1 underground
+	 */
+	UFUNCTION(BlueprintPure, Category = "WorldClock|View")
+	float GetViewEnclosure() const { return ViewEnclosure; }
+
 	// --- Writing (authority) ---
 
 	/** Jump to an hour of the current day (0 .. 24). Authority only; logs a warning elsewhere. */
@@ -200,6 +219,9 @@ protected:
 	FVector PlanetCenter = FVector::ZeroVector;
 	float PlanetSeaRadius = 0.0f;
 	float PlanetTerrainTop = 0.0f;
+
+	/** The local view's enclosure (SetViewEnclosure): 0 open sky .. 1 underground; local to this machine, not replicated. */
+	float ViewEnclosure = 0.0f;
 
 	// Edge tracking for delegates (every machine).
 	int32 LastHour = -1;
