@@ -101,11 +101,11 @@ holds one number per machine, the view's enclosure: 0 under open sky, 1 undergro
     enclosure 0. Auto exposure may then not brighten a dark cave past that minimum. **No maximum brightness is ever
     overridden**, so a bright view, out of a mouth from inside, still exposes down.
   Each of the three is a pure linear blend by the enclosure held to 0..1. At enclosure 0 every value written is what the
-  controller wrote before.
+  controller wrote before. With `bDriveExposure` off the exposure post-process is disabled, so only the fog fades.
 - **The properties** (category "DayNight|Underground"): `bDriveUnderground` (true), `UndergroundFogScale` (0, the share
-  of the fog left at enclosure 1), `UndergroundExposureMinEV100` (-2 EV100), `OpenSkyExposureMinEV100` (-10, the engine's
-  default with the extended luminance range), `UndergroundExposureBias` (0 stops). The look values are provisional until
-  the T6b shots are chosen.
+  of the fog left at enclosure 1), `UndergroundExposureMinEV100` (6 EV100), `OpenSkyExposureMinEV100` (-10, the engine's
+  default with the extended luminance range), `UndergroundExposureBias` (0 stops). The look values are the ones chosen
+  from the T6b shots (2026-12-21): fog fully out, the hold at 6, paired with the torch at 600 lm and a reach of 1500 uu.
 - **The cvars** (not Shipping; read in `Apply`): `wc.Underground.Enclosure` (-1 = the clock's value, 0..1 forces it),
   `wc.Underground.FogScale`, `wc.Underground.MinEV100`, `wc.Underground.Bias` (each -1000 = the property).
 - Tests `WorldClock.Underground.FogScale`, `.ExposureBias`, `.MinEV100`, `.Enclosure`, `.OpenSkyUnchanged`.

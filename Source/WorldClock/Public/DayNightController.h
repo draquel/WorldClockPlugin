@@ -375,7 +375,8 @@ public:
 	 * Drive the sky by the view's enclosure (UWorldClockSubsystem::GetViewEnclosure; not on a planet): the height fog's
 	 * density fades toward UndergroundFogScale of itself, the exposure bias goes toward UndergroundExposureBias, and the
 	 * auto exposure's minimum brightness is held at UndergroundExposureMinEV100, so a cave without a light reads dark instead
-	 * of as grey haze lifted by auto exposure. At enclosure 0 the sky is exactly as without it.
+	 * of as grey haze lifted by auto exposure. At enclosure 0 the sky is exactly as without it. With bDriveExposure off the
+	 * exposure post-process is disabled, so only the fog fades.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
 	bool bDriveUnderground = true;
@@ -387,9 +388,11 @@ public:
 	/**
 	 * The auto exposure's minimum brightness at enclosure 1 (EV100): auto exposure may not brighten a dark view past it.
 	 * Only the minimum is held; the maximum is never overridden, so a bright view (out of a cave's mouth) still exposes down.
+	 * The default 6 is the look chosen in T6b: a cave without a light reads dark, and the torch (600 lm, reach 1500 uu)
+	 * lights the near walls.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
-	float UndergroundExposureMinEV100 = -2.0f;
+	float UndergroundExposureMinEV100 = 6.0f;
 
 	/** The minimum brightness blended from at enclosure 0 (EV100): the engine's default with the extended luminance range. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")

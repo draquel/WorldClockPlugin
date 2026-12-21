@@ -569,9 +569,14 @@ bool FWorldClockUndergroundExposureBiasTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundMinEV100Test, "WorldClock.Underground.MinEV100", WORLDCLOCK_TEST_FLAGS)
 bool FWorldClockUndergroundMinEV100Test::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("Open sky: the open sky's minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 0.0f), -10.0f, 1.0e-5f);
-	TestEqual(TEXT("Underground: the underground minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 1.0f), -2.0f, 1.0e-5f);
-	TestEqual(TEXT("A quarter enclosed: -8"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 0.25f), -8.0f, 1.0e-5f);
+	TestEqual(TEXT("Open sky: the open sky's minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, 6.0f, 0.0f), -10.0f, 1.0e-5f);
+	TestEqual(TEXT("Underground: the underground minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, 6.0f, 1.0f), 6.0f, 1.0e-5f);
+	TestEqual(TEXT("A quarter enclosed: -6"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, 6.0f, 0.25f), -6.0f, 1.0e-5f);
+
+	// The defaults chosen in T6b: the hold at 6 EV100 underground, the engine's -10 under open sky.
+	const ADayNightController* Defaults = GetDefault<ADayNightController>();
+	TestEqual(TEXT("The default underground minimum: 6 EV100"), Defaults->UndergroundExposureMinEV100, 6.0f, 1.0e-6f);
+	TestEqual(TEXT("The default open-sky minimum: -10 EV100"), Defaults->OpenSkyExposureMinEV100, -10.0f, 1.0e-6f);
 	return true;
 }
 
@@ -627,6 +632,9 @@ bool FWorldClockUndergroundOpenSkyUnchangedTest::RunTest(const FString& Paramete
 		const float Expected = 0.02f * Controller->FogDensityByDaylight.GetRichCurveConst()->Eval(Daylight);
 		AddInfo(FString::Printf(TEXT("Daylight %.3f: fog %.5f (expected %.5f), bias %.3f"), Daylight, DensityBefore, Expected, BiasBefore));
 		TestTrue(TEXT("The drive off: the product of the authored density and the daylight curve"), FMath::IsNearlyEqual(DensityBefore, Expected, 1.0e-6f));
+		// The "before" bias is read through the same lerp at enclosure 0, so pin it to the daylight curve itself too.
+		const float ExpectedBias = Controller->ExposureBiasByDaylight.GetRichCurveConst()->Eval(Daylight);
+		TestTrue(TEXT("The drive off: the bias is the daylight curve's"), FMath::IsNearlyEqual(BiasBefore, ExpectedBias, 1.0e-6f));
 
 		// Enclosure 0, the drive on: every value as before.
 		Controller->bDriveUnderground = true;
@@ -634,6 +642,7 @@ bool FWorldClockUndergroundOpenSkyUnchangedTest::RunTest(const FString& Paramete
 		Controller->Tick(0.0f);
 		TestTrue(TEXT("Enclosure 0: the fog's density as before"), FMath::IsNearlyEqual(Fog->FogDensity, DensityBefore, 1.0e-7f));
 		TestTrue(TEXT("Enclosure 0: the exposure bias as before"), FMath::IsNearlyEqual(Exposure->Settings.AutoExposureBias, BiasBefore, 1.0e-6f));
+		TestTrue(TEXT("Enclosure 0: the exposure bias is the daylight curve's"), FMath::IsNearlyEqual(Exposure->Settings.AutoExposureBias, ExpectedBias, 1.0e-6f));
 		TestFalse(TEXT("Enclosure 0: no minimum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMinBrightness));
 		TestFalse(TEXT("Enclosure 0: no maximum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMaxBrightness));
 
