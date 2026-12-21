@@ -369,6 +369,62 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DayNight|Exposure")
 	TObjectPtr<UPostProcessComponent> ExposurePostProcess;
 
+	// --- The view underground (terrain variety T6b, G406) ---
+
+	/**
+	 * Drive the sky by the view's enclosure (UWorldClockSubsystem::GetViewEnclosure; not on a planet): the height fog's
+	 * density fades toward UndergroundFogScale of itself, the exposure bias goes toward UndergroundExposureBias, and the
+	 * auto exposure's minimum brightness is held at UndergroundExposureMinEV100, so a cave without a light reads dark instead
+	 * of as grey haze lifted by auto exposure. At enclosure 0 the sky is exactly as without it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
+	bool bDriveUnderground = true;
+
+	/** The share of the height fog's density left at enclosure 1 (0 = no fog underground). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float UndergroundFogScale = 0.0f;
+
+	/**
+	 * The auto exposure's minimum brightness at enclosure 1 (EV100): auto exposure may not brighten a dark view past it.
+	 * Only the minimum is held; the maximum is never overridden, so a bright view (out of a cave's mouth) still exposes down.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
+	float UndergroundExposureMinEV100 = -2.0f;
+
+	/** The minimum brightness blended from at enclosure 0 (EV100): the engine's default with the extended luminance range. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
+	float OpenSkyExposureMinEV100 = -10.0f;
+
+	/** The exposure bias at enclosure 1 (stops), in place of ExposureBiasByDaylight's; blended between by the enclosure. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Underground")
+	float UndergroundExposureBias = 0.0f;
+
+	/**
+	 * Pure: the height fog's density multiplier at an enclosure: 1 under open sky, ScaleAtFull underground, linear between.
+	 * @param Enclosure The view's enclosure (held to 0..1)
+	 * @param ScaleAtFull The share of the density left at enclosure 1 (UndergroundFogScale)
+	 * @return The multiplier
+	 */
+	static float ComputeEnclosedFogScale(float Enclosure, float ScaleAtFull);
+
+	/**
+	 * Pure: the exposure bias at an enclosure: the daylight curve's under open sky, UndergroundBias underground, linear between.
+	 * @param DaylightBias ExposureBiasByDaylight at the current daylight (stops)
+	 * @param UndergroundBias UndergroundExposureBias (stops)
+	 * @param Enclosure The view's enclosure (held to 0..1)
+	 * @return The bias (stops)
+	 */
+	static float ComputeEnclosedExposureBias(float DaylightBias, float UndergroundBias, float Enclosure);
+
+	/**
+	 * Pure: the auto exposure's minimum brightness at an enclosure, linear from the open sky's to the underground's.
+	 * @param OpenMinEV100 OpenSkyExposureMinEV100
+	 * @param UndergroundMinEV100 UndergroundExposureMinEV100
+	 * @param Enclosure The view's enclosure (held to 0..1)
+	 * @return The minimum brightness (EV100)
+	 */
+	static float ComputeEnclosedMinEV100(float OpenMinEV100, float UndergroundMinEV100, float Enclosure);
+
 	/** Sun intensity multiplier of the authored value by Daylight (0.0083 ~ a faint moon at 6 lux authored). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DayNight|Curves")
 	FRuntimeFloatCurve SunIntensityByDaylight;

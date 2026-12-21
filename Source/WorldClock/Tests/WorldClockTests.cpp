@@ -10,6 +10,7 @@
 #include "WorldClockSubsystem.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
@@ -534,6 +535,125 @@ bool FWorldClockModifiersTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Cleared: the clouds' authored coverage back"), FMath::IsNearlyEqual(Coverage, Authored, 1.0e-5f));
 			}
 		}
+	}
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The view underground (terrain variety T6b, G406): the view's enclosure (0 open sky, 1 underground) fades the height fog,
+// moves the exposure bias and holds the auto exposure's minimum brightness, each a linear blend held to 0..1; at
+// enclosure 0 the controller writes what it wrote before, and no maximum brightness is ever overridden.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundFogScaleTest, "WorldClock.Underground.FogScale", WORLDCLOCK_TEST_FLAGS)
+bool FWorldClockUndergroundFogScaleTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Open sky: the whole fog"), ADayNightController::ComputeEnclosedFogScale(0.0f, 0.0f), 1.0f, 1.0e-6f);
+	TestEqual(TEXT("Underground, scale 0: no fog"), ADayNightController::ComputeEnclosedFogScale(1.0f, 0.0f), 0.0f, 1.0e-6f);
+	TestEqual(TEXT("Half enclosed, scale 0.2: 0.6"), ADayNightController::ComputeEnclosedFogScale(0.5f, 0.2f), 0.6f, 1.0e-6f);
+	TestEqual(TEXT("An enclosure over 1 is held to 1"), ADayNightController::ComputeEnclosedFogScale(2.0f, 0.0f), 0.0f, 1.0e-6f);
+	TestEqual(TEXT("An enclosure under 0 is held to 0"), ADayNightController::ComputeEnclosedFogScale(-1.0f, 0.0f), 1.0f, 1.0e-6f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundExposureBiasTest, "WorldClock.Underground.ExposureBias", WORLDCLOCK_TEST_FLAGS)
+bool FWorldClockUndergroundExposureBiasTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Open sky: the daylight curve's bias"), ADayNightController::ComputeEnclosedExposureBias(-3.5f, 0.0f, 0.0f), -3.5f, 1.0e-6f);
+	TestEqual(TEXT("Underground: the underground bias"), ADayNightController::ComputeEnclosedExposureBias(-3.5f, 0.0f, 1.0f), 0.0f, 1.0e-6f);
+	TestEqual(TEXT("Half enclosed: halfway"), ADayNightController::ComputeEnclosedExposureBias(-3.5f, 0.0f, 0.5f), -1.75f, 1.0e-6f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundMinEV100Test, "WorldClock.Underground.MinEV100", WORLDCLOCK_TEST_FLAGS)
+bool FWorldClockUndergroundMinEV100Test::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Open sky: the open sky's minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 0.0f), -10.0f, 1.0e-5f);
+	TestEqual(TEXT("Underground: the underground minimum"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 1.0f), -2.0f, 1.0e-5f);
+	TestEqual(TEXT("A quarter enclosed: -8"), ADayNightController::ComputeEnclosedMinEV100(-10.0f, -2.0f, 0.25f), -8.0f, 1.0e-5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundEnclosureTest, "WorldClock.Underground.Enclosure", WORLDCLOCK_TEST_FLAGS)
+bool FWorldClockUndergroundEnclosureTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("WorldClockEnclosureTest"));
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	UWorldClockSubsystem* Clock = World->GetSubsystem<UWorldClockSubsystem>();
+	if (TestNotNull(TEXT("The game world has a clock"), Clock))
+	{
+		TestEqual(TEXT("A new world's view is under open sky"), Clock->GetViewEnclosure(), 0.0f);
+		Clock->SetViewEnclosure(1.7f);
+		TestEqual(TEXT("Over 1 is held to 1"), Clock->GetViewEnclosure(), 1.0f);
+		Clock->SetViewEnclosure(-3.0f);
+		TestEqual(TEXT("Under 0 is held to 0"), Clock->GetViewEnclosure(), 0.0f);
+		Clock->SetViewEnclosure(0.4f);
+		TestEqual(TEXT("A value inside 0..1 is kept"), Clock->GetViewEnclosure(), 0.4f, 1.0e-6f);
+	}
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+// The controller in a test world (the modifier test's fixture: a game world, a height fog, no BeginPlay, so the authored
+// fog density is the controller's default 0.02, which the fog is set to).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldClockUndergroundOpenSkyUnchangedTest, "WorldClock.Underground.OpenSkyUnchanged", WORLDCLOCK_TEST_FLAGS)
+bool FWorldClockUndergroundOpenSkyUnchangedTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("WorldClockUndergroundTest"));
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	UWorldClockSubsystem* Clock = World->GetSubsystem<UWorldClockSubsystem>();
+	AExponentialHeightFog* FogActor = World->SpawnActor<AExponentialHeightFog>();
+	UExponentialHeightFogComponent* Fog = FogActor ? FogActor->GetComponent() : nullptr;
+	ADayNightController* Controller = World->SpawnActor<ADayNightController>();
+	UPostProcessComponent* Exposure = Controller ? Controller->ExposurePostProcess.Get() : nullptr;
+	if (TestNotNull(TEXT("A clock"), Clock) && TestNotNull(TEXT("A fog"), Fog) && TestNotNull(TEXT("A controller"), Controller)
+		&& TestNotNull(TEXT("The exposure post-process"), Exposure))
+	{
+		Clock->SetTimeOfDay(21.0f); // night: the exposure bias curve away from 0
+		Fog->SetFogDensity(0.02f);
+		Controller->HeightFog = FogActor;
+		Controller->bAutoFindTargets = false;
+
+		// What the code wrote before the enclosure: the drive off.
+		Controller->bDriveUnderground = false;
+		Controller->Tick(0.0f);
+		const float Daylight = Controller->GetLastDaylight();
+		const float DensityBefore = Fog->FogDensity;
+		const float BiasBefore = Exposure->Settings.AutoExposureBias;
+		const float Expected = 0.02f * Controller->FogDensityByDaylight.GetRichCurveConst()->Eval(Daylight);
+		AddInfo(FString::Printf(TEXT("Daylight %.3f: fog %.5f (expected %.5f), bias %.3f"), Daylight, DensityBefore, Expected, BiasBefore));
+		TestTrue(TEXT("The drive off: the product of the authored density and the daylight curve"), FMath::IsNearlyEqual(DensityBefore, Expected, 1.0e-6f));
+
+		// Enclosure 0, the drive on: every value as before.
+		Controller->bDriveUnderground = true;
+		Clock->SetViewEnclosure(0.0f);
+		Controller->Tick(0.0f);
+		TestTrue(TEXT("Enclosure 0: the fog's density as before"), FMath::IsNearlyEqual(Fog->FogDensity, DensityBefore, 1.0e-7f));
+		TestTrue(TEXT("Enclosure 0: the exposure bias as before"), FMath::IsNearlyEqual(Exposure->Settings.AutoExposureBias, BiasBefore, 1.0e-6f));
+		TestFalse(TEXT("Enclosure 0: no minimum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMinBrightness));
+		TestFalse(TEXT("Enclosure 0: no maximum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMaxBrightness));
+
+		// Enclosure 1, no fog left underground.
+		Controller->UndergroundFogScale = 0.0f;
+		Clock->SetViewEnclosure(1.0f);
+		Controller->Tick(0.0f);
+		AddInfo(FString::Printf(TEXT("Enclosure 1: fog %.5f, bias %.3f, min %s%.2f EV100"), Fog->FogDensity, Exposure->Settings.AutoExposureBias,
+			Exposure->Settings.bOverride_AutoExposureMinBrightness ? TEXT("") : TEXT("(not overridden) "), Exposure->Settings.AutoExposureMinBrightness));
+		TestEqual(TEXT("Enclosure 1: no fog"), Fog->FogDensity, 0.0f, 1.0e-9f);
+		TestTrue(TEXT("Enclosure 1: the minimum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMinBrightness));
+		TestEqual(TEXT("Enclosure 1: the underground minimum"), Exposure->Settings.AutoExposureMinBrightness, Controller->UndergroundExposureMinEV100, 1.0e-5f);
+		TestEqual(TEXT("Enclosure 1: the underground bias"), Exposure->Settings.AutoExposureBias, Controller->UndergroundExposureBias, 1.0e-6f);
+		TestFalse(TEXT("Enclosure 1: no maximum brightness overridden"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMaxBrightness));
+
+		// Back to open sky: the override off again.
+		Clock->SetViewEnclosure(0.0f);
+		Controller->Tick(0.0f);
+		TestFalse(TEXT("Back to enclosure 0: the minimum's override off"), static_cast<bool>(Exposure->Settings.bOverride_AutoExposureMinBrightness));
+		TestTrue(TEXT("Back to enclosure 0: the fog as before"), FMath::IsNearlyEqual(Fog->FogDensity, DensityBefore, 1.0e-7f));
 	}
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

@@ -2,6 +2,7 @@
 
 #include "DayNightController.h"
 #include "WorldClock.h"
+#include "WorldClockConsole.h"
 #include "WorldClockMath.h"
 #include "WorldClockSettings.h"
 #include "WorldClockSubsystem.h"
@@ -204,6 +205,21 @@ float ADayNightController::ComputeSpaceExposureWeight(float AltitudeKm, float At
 		return 0.0f;
 	}
 	return FMath::SmoothStep(0.5f * AtmosphereHeightKm, 1.5f * AtmosphereHeightKm, AltitudeKm);
+}
+
+float ADayNightController::ComputeEnclosedFogScale(float Enclosure, float ScaleAtFull)
+{
+	return FMath::Lerp(1.0f, ScaleAtFull, FMath::Clamp(Enclosure, 0.0f, 1.0f));
+}
+
+float ADayNightController::ComputeEnclosedExposureBias(float DaylightBias, float UndergroundBias, float Enclosure)
+{
+	return FMath::Lerp(DaylightBias, UndergroundBias, FMath::Clamp(Enclosure, 0.0f, 1.0f));
+}
+
+float ADayNightController::ComputeEnclosedMinEV100(float OpenMinEV100, float UndergroundMinEV100, float Enclosure)
+{
+	return FMath::Lerp(OpenMinEV100, UndergroundMinEV100, FMath::Clamp(Enclosure, 0.0f, 1.0f));
 }
 
 bool ADayNightController::GetViewerLocation(FVector& OutLocation) const
@@ -469,6 +485,27 @@ void ADayNightController::Apply(const UWorldClockSubsystem& Clock)
 	const float Elevation = bLocal ? Clock.GetLocalSunElevation(Viewer) : UWorldClockMath::SunElevationForHour(Hour, S->SunriseHour, S->SunsetHour);
 	LastDaylight = Daylight;
 
+	// The view underground (T6b, G406): how enclosed this machine's view is, and the look at full enclosure. Nothing on a
+	// planet (its fog is hidden and its exposure is the space exposure's), nothing with the drive off: enclosure 0 there.
+	float Enclosure = (bDriveUnderground && !bPlanet) ? Clock.GetViewEnclosure() : 0.0f;
+	float FogScaleAtFull = UndergroundFogScale;
+	float MinEV100AtFull = UndergroundExposureMinEV100;
+	float BiasAtFull = UndergroundExposureBias;
+#if !UE_BUILD_SHIPPING
+	if (bDriveUnderground && !bPlanet)
+	{
+		const float ForcedEnclosure = WorldClockConsole::GetUndergroundEnclosureOverride();
+		Enclosure = ForcedEnclosure >= 0.0f ? FMath::Clamp(ForcedEnclosure, 0.0f, 1.0f) : Enclosure;
+	}
+	const float FogScaleCVar = WorldClockConsole::GetUndergroundFogScaleOverride();
+	const float MinEV100CVar = WorldClockConsole::GetUndergroundMinEV100Override();
+	const float BiasCVar = WorldClockConsole::GetUndergroundBiasOverride();
+	FogScaleAtFull = FogScaleCVar != WorldClockConsole::UndergroundPropertyUnset ? FogScaleCVar : FogScaleAtFull;
+	MinEV100AtFull = MinEV100CVar != WorldClockConsole::UndergroundPropertyUnset ? MinEV100CVar : MinEV100AtFull;
+	BiasAtFull = BiasCVar != WorldClockConsole::UndergroundPropertyUnset ? BiasCVar : BiasAtFull;
+#endif
+	FogScaleAtFull = FMath::Clamp(FogScaleAtFull, 0.0f, 1.0f);
+
 	if (SunLight)
 	{
 		SunLight->SetActorRotation(Clock.GetSunRotation());
@@ -487,14 +524,23 @@ void ADayNightController::Apply(const UWorldClockSubsystem& Clock)
 	if (HeightFog && HeightFog->GetComponent() && !bPlanet)
 	{
 		UExponentialHeightFogComponent* Fog = HeightFog->GetComponent();
-		Fog->SetFogDensity(AuthoredFogDensity * FogDensityByDaylight.GetRichCurveConst()->Eval(Daylight) * FMath::Max(Modifiers.FogDensityScale, 0.0f));
+		// The enclosure's fade last: 1 at enclosure 0, so the open sky's density is exactly the curves' and the slot's.
+		Fog->SetFogDensity(AuthoredFogDensity * FogDensityByDaylight.GetRichCurveConst()->Eval(Daylight) * FMath::Max(Modifiers.FogDensityScale, 0.0f)
+			* ComputeEnclosedFogScale(Enclosure, FogScaleAtFull));
 		Fog->SetFogInscatteringColor(FMath::Lerp(FogColorNight, FogColorDay, Daylight) * Modifiers.FogTint);
 	}
 	if (ExposurePostProcess)
 	{
 		ExposurePostProcess->bEnabled = bDriveExposure;
 		ExposurePostProcess->Settings.bOverride_AutoExposureBias = true;
-		ExposurePostProcess->Settings.AutoExposureBias = ExposureBiasByDaylight.GetRichCurveConst()->Eval(Daylight);
+		ExposurePostProcess->Settings.AutoExposureBias = ComputeEnclosedExposureBias(ExposureBiasByDaylight.GetRichCurveConst()->Eval(Daylight), BiasAtFull, Enclosure);
+		// Underground the auto exposure may not brighten a dark view past a minimum, so a cave without a light stays dark.
+		// Only the minimum: the maximum is never overridden, so a bright view (out of a mouth) still exposes down.
+		ExposurePostProcess->Settings.bOverride_AutoExposureMinBrightness = Enclosure > 0.0f;
+		if (Enclosure > 0.0f)
+		{
+			ExposurePostProcess->Settings.AutoExposureMinBrightness = ComputeEnclosedMinEV100(OpenSkyExposureMinEV100, MinEV100AtFull, Enclosure);
+		}
 	}
 	if (ParameterCollection)
 	{
